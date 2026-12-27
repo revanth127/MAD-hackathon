@@ -3,7 +3,7 @@
 Ordered task checklist (from AGENTS.md). Tick only after flutter analyze + tests pass and the commit exists.
 
 - [x] project setup
-- [ ] docs/CONTRACT.md
+- [x] docs/CONTRACT.md
 - [ ] Supabase backend
 - [ ] report flow
 - [ ] dedup
