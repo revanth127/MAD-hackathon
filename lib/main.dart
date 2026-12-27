@@ -7,16 +7,31 @@ void main() {
   runApp(const WardWatchApp());
 }
 
-class WardWatchApp extends StatelessWidget {
+class WardWatchApp extends StatefulWidget {
   const WardWatchApp({super.key});
+
+  @override
+  State<WardWatchApp> createState() => _WardWatchAppState();
+}
+
+class _WardWatchAppState extends State<WardWatchApp> {
+  ThemeMode _mode = ThemeMode.system;
+
+  void _toggleTheme() {
+    setState(() {
+      _mode = _mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'WardWatch',
       theme: WardWatchTheme.light(),
-      routes: AppRouter.routes,
-      home: const HomePage(),
+      darkTheme: WardWatchTheme.dark(),
+      themeMode: _mode,
+      routes: AppRouter.routes(_toggleTheme),
+      home: HomePage(onToggleTheme: _toggleTheme),
     );
   }
 }

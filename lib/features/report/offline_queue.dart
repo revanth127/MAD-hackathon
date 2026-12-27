@@ -14,11 +14,17 @@ class OfflineQueue {
   static final OfflineQueue instance = OfflineQueue._();
 
   Future<Box<Map<dynamic, dynamic>>> _box() async {
-    await Hive.initFlutter();
-    if (Hive.isBoxOpen(_boxName)) {
-      return Hive.box<Map<dynamic, dynamic>>(_boxName);
+    if (!Hive.isBoxOpen(_boxName)) {
+      // In tests, Hive.init(...) may already have been called.
+      // In the app, Hive.initFlutter() sets up storage.
+      try {
+        return await Hive.openBox<Map<dynamic, dynamic>>(_boxName);
+      } catch (_) {
+        await Hive.initFlutter();
+        return Hive.openBox<Map<dynamic, dynamic>>(_boxName);
+      }
     }
-    return Hive.openBox<Map<dynamic, dynamic>>(_boxName);
+    return Hive.box<Map<dynamic, dynamic>>(_boxName);
   }
 
   String _newId() {

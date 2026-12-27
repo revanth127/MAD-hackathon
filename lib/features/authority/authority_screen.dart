@@ -1,6 +1,5 @@
 /// Authority dashboard and Proof-of-Fix flow (authority-owned).
-/// Rules: live camera only (no gallery), distance and accuracy checks,
-/// citizen confirmation screen. Server enforces close_ticket too.
+/// Filters: status, ward, category. Live camera only, distance/accuracy checks.
 library;
 
 import 'dart:math' as math;
@@ -9,6 +8,8 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:wardwatch/core/config/categories.dart';
+import 'package:wardwatch/core/config/sample_wards.dart';
 import 'package:wardwatch/core/models/ticket.dart';
 import 'package:wardwatch/core/supabase.dart';
 
@@ -23,8 +24,13 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
   final ImagePicker _picker = ImagePicker();
   List<Ticket> _tickets = <Ticket>[];
   bool _loading = true;
+  String? _error;
   String _status = '';
-  final String _authorityId = 'mock-authority'; // labelled mock (no auth configured)
+  final String _authorityId = 'mock-authority'; // labelled mock
+
+  String _statusFilter = 'all';
+  String _categoryFilter = 'all';
+  String _wardFilter = 'all';
 
   @override
   void initState() {
@@ -33,18 +39,12 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() { _loading = true; _error = null; });
     try {
       final t = await WardWatchSupabase.instance.getTickets();
-      setState(() {
-        _tickets = t;
-        _loading = false;
-      });
+      setState(() { _tickets = t; _loading = false; });
     } catch (e) {
-      setState(() {
-        _status = 'Load error: $e';
-        _loading = false;
-      });
+      setState(() { _error = '$e'; _loading = false; });
     }
   }
 
@@ -58,10 +58,8 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
   }
 
   Future<void> _proofOfFix(Ticket ticket) async {
-    // Live camera only (no gallery). image_picker camera source captures live.
-    final photo = await _picker.pickImage(source: ImageSource.camera);
+    final photo = await _picker.pickImage(source: ImageSource.camera); // live camera only
     if (photo == null) return;
-
     Position pos;
     try {
       pos = await Geolocator.getCurrentPosition();
@@ -69,28 +67,13 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
       setState(() => _status = 'GPS required for proof: $e');
       return;
     }
-
     final dist = _distanceMeters(ticket.lat, ticket.lon, pos.latitude, pos.longitude);
-    if (dist > 10) {
-      setState(() => _status = 'Rejected: you are ${dist.toStringAsFixed(1)}m away (must be within 10m).');
-      return;
-    }
-    if (pos.accuracy > 50) {
-      setState(() => _status = 'Rejected: poor GPS accuracy ${pos.accuracy.toStringAsFixed(1)}m (must be <= 50m).');
-      return;
-    }
-
+    if (dist > 10) { setState(() => _status = 'Rejected: ${dist.toStringAsFixed(1)}m away (must be within 10m).'); return; }
+    if (pos.accuracy > 50) { setState(() => _status = 'Rejected: poor GPS accuracy ${pos.accuracy.toStringAsFixed(1)}m (must be <= 50m).'); return; }
     try {
       await WardWatchSupabase.instance.closeTicket(
-        ticketId: ticket.id,
-        photoUrl: photo.path,
-        lat: pos.latitude,
-        lon: pos.longitude,
-        accuracy: pos.accuracy,
-        authorityId: _authorityId,
-        liveCamera: true,
-      );
-      setState(() => _status = 'Proof submitted for ${ticket.id}. Status -> pending_confirmation (citizen must confirm).');
+        ticketId: ticket.id, photoUrl: photo.path, lat: pos.latitude, lon: pos.longitude, accuracy: pos.accuracy, authorityId: _authorityId, liveCamera: true);
+      setState(() => _status = 'Proof submitted for ${ticket.id}. Status -> pending_confirmation.');
       await _load();
     } catch (e) {
       setState(() => _status = 'Close failed (server enforces rules): $e');
@@ -98,76 +81,86 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
   }
 
   Future<void> _confirm(Ticket ticket) async {
-    try {
-      await WardWatchSupabase.instance.confirmFix(ticket.id);
-      setState(() => _status = 'Ticket ${ticket.id} confirmed fixed.');
-      await _load();
-    } catch (e) {
-      setState(() => _status = 'Confirm failed: $e');
-    }
+    try { await WardWatchSupabase.instance.confirmFix(ticket.id); setState(() => _status = 'Ticket ${ticket.id} confirmed fixed.'); await _load(); } catch (e) { setState(() => _status = 'Confirm failed: $e'); }
+  }
+  Future<void> _reopen(Ticket ticket) async {
+    try { await WardWatchSupabase.instance.reopenTicket(ticket.id); setState(() => _status = 'Ticket ${ticket.id} reopened.'); await _load(); } catch (e) { setState(() => _status = 'Reopen failed: $e'); }
   }
 
-  Future<void> _reopen(Ticket ticket) async {
-    try {
-      await WardWatchSupabase.instance.reopenTicket(ticket.id);
-      setState(() => _status = 'Ticket ${ticket.id} reopened.');
-      await _load();
-    } catch (e) {
-      setState(() => _status = 'Reopen failed: $e');
-    }
+  List<Ticket> get _filtered {
+    return _tickets.where((t) {
+      if (_statusFilter != 'all' && t.status.name != _statusFilter) return false;
+      if (_categoryFilter != 'all' && t.category != _categoryFilter) return false;
+      if (_wardFilter != 'all' && wardForLocation(t.lat, t.lon) != _wardFilter) return false;
+      return true;
+    }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final pending = _tickets.where((t) => t.status == TicketStatus.pending_confirmation).toList();
-    final open = _tickets.where((t) => t.status == TicketStatus.open).toList();
+    final items = _filtered;
     return Scaffold(
-      appBar: AppBar(title: const Text('Authority / Proof-of-Fix')),
+      appBar: AppBar(title: const Text('Authority dashboard')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(12),
-              children: [
-                Text(_status),
-                const SizedBox(height: 8),
-                const Text('Open tickets (close with live camera proof within 10m):',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                for (final t in open)
-                  Card(
-                    child: ListTile(
-                      title: Text('${t.category} (sev ${t.severity})'),
-                      subtitle: Text('id ${t.id} • ${t.lat.toStringAsFixed(4)},${t.lon.toStringAsFixed(4)} • upvotes ${t.upvotes}'),
-                      trailing: ElevatedButton(
-                        onPressed: () => _proofOfFix(t),
-                        child: const Text('Close (live photo)'),
-                      ),
+          : _error != null
+              ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Error: $_error'), TextButton(onPressed: _load, child: const Text('Retry'))]))
+              : Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Wrap(spacing: 8, runSpacing: 8, children: [
+                        DropdownButton<String>(value: _statusFilter, items: const [
+                          DropdownMenuItem(value: 'all', child: Text('All statuses')),
+                          DropdownMenuItem(value: 'open', child: Text('open')),
+                          DropdownMenuItem(value: 'pending_confirmation', child: Text('pending_confirmation')),
+                          DropdownMenuItem(value: 'confirmed', child: Text('confirmed')),
+                          DropdownMenuItem(value: 'rejected', child: Text('rejected')),
+                        ], onChanged: (v) => setState(() => _statusFilter = v ?? 'all')),
+                        DropdownButton<String>(value: _categoryFilter, items: [
+                          const DropdownMenuItem(value: 'all', child: Text('All categories')),
+                          ...kCategories.map((c) => DropdownMenuItem(value: c.id, child: Text(c.label))),
+                        ], onChanged: (v) => setState(() => _categoryFilter = v ?? 'all')),
+                        DropdownButton<String>(value: _wardFilter, items: [
+                          const DropdownMenuItem(value: 'all', child: Text('All wards')),
+                          ...kSampleWards.map((w) => DropdownMenuItem(value: w.name, child: Text(w.id))),
+                          const DropdownMenuItem(value: 'Outside sample wards', child: Text('Outside sample wards')),
+                        ], onChanged: (v) => setState(() => _wardFilter = v ?? 'all')),
+                      ]),
                     ),
-                  ),
-                const SizedBox(height: 16),
-                const Text('Pending confirmation (citizen confirms or reopens):',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                for (final t in pending)
-                  Card(
-                    child: ListTile(
-                      title: Text('${t.category} (sev ${t.severity})'),
-                      subtitle: Text('id ${t.id} • awaiting citizen confirmation'),
-                      trailing: Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton(onPressed: () => _confirm(t), child: const Text('Confirm')),
-                          TextButton(onPressed: () => _reopen(t), child: const Text('Reopen')),
-                        ],
-                      ),
+                    if (_status.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text(_status)),
+                    Expanded(
+                      child: items.isEmpty
+                          ? const Center(child: Text('No tickets match these filters.'))
+                          : ListView.builder(
+                              itemCount: items.length,
+                              itemBuilder: (context, i) {
+                                final t = items[i];
+                                final ward = wardForLocation(t.lat, t.lon);
+                                return Card(
+                                  child: ListTile(
+                                    title: Text('${t.category} • ${t.status.name}'),
+                                    subtitle: Text('id ${t.id} • sev ${t.severity} • upvotes ${t.upvotes}\n$ward'),
+                                    isThreeLine: true,
+                                    trailing: t.status == TicketStatus.open
+                                        ? ElevatedButton(onPressed: () => _proofOfFix(t), child: const Text('Close (live)'))
+                                        : t.status == TicketStatus.pending_confirmation
+                                            ? Wrap(spacing: 4, children: [
+                                                TextButton(onPressed: () => _confirm(t), child: const Text('Confirm')),
+                                                TextButton(onPressed: () => _reopen(t), child: const Text('Reopen')),
+                                              ])
+                                            : null,
+                                  ),
+                                );
+                              },
+                            ),
                     ),
-                  ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Note: gallery upload is not offered (live camera only). Distance/accuracy enforced client+server. '
-                  'Auth/authority role is mocked (Needs me: real Supabase auth).',
-                  style: TextStyle(fontSize: 12),
+                    const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Text('Live camera only. Distance/accuracy enforced. Wards are SAMPLE data. Auth is mocked.', style: TextStyle(fontSize: 11)),
+                    ),
+                  ],
                 ),
-              ],
-            ),
     );
   }
 }

@@ -46,6 +46,9 @@ abstract class SupabaseBackend {
   Future<List<BusCheckIn>> getBusCheckIns();
 
   Future<int> getTicketPriority(String ticketId);
+
+  /// Returns status history for a ticket (oldest first). Mock stores in-memory.
+  Future<List<Map<String, dynamic>>> getStatusHistory(String ticketId);
 }
 
 /// Access to Supabase. Uses the real backend when dart-define values are
@@ -123,6 +126,12 @@ double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
 class MockSupabase implements SupabaseBackend {
   final List<Ticket> _tickets = <Ticket>[];
   final List<BusCheckIn> _busCheckIns = <BusCheckIn>[];
+  final Map<String, List<Map<String, dynamic>>> _history = <String, List<Map<String, dynamic>>>{};
+
+  void _record(String ticketId, String status) {
+    _history.putIfAbsent(ticketId, () => <Map<String, dynamic>>[]);
+    _history[ticketId]!.add(<String, dynamic>{'status': status, 'at': DateTime.now().toIso8601String()});
+  }
 
   @override
   Future<Ticket> submitReport({
@@ -164,6 +173,7 @@ class MockSupabase implements SupabaseBackend {
       updatedAt: now,
     );
     _tickets.add(ticket);
+    _record(ticket.id, 'open');
     return ticket;
   }
 
@@ -195,18 +205,21 @@ class MockSupabase implements SupabaseBackend {
       throw StateError('too far from ticket');
     }
     ticket.status = TicketStatus.pending_confirmation;
+    _record(ticket.id, 'pending_confirmation');
   }
 
   @override
   Future<void> confirmFix(String ticketId) async {
     final ticket = _tickets.firstWhere((t) => t.id == ticketId);
     ticket.status = TicketStatus.confirmed;
+    _record(ticket.id, 'confirmed');
   }
 
   @override
   Future<void> reopenTicket(String ticketId) async {
     final ticket = _tickets.firstWhere((t) => t.id == ticketId);
     ticket.status = TicketStatus.open;
+    _record(ticket.id, 'open (reopened)');
   }
 
   @override
@@ -231,6 +244,11 @@ class MockSupabase implements SupabaseBackend {
   Future<int> getTicketPriority(String ticketId) async {
     final ticket = _tickets.firstWhere((t) => t.id == ticketId);
     return ticket.severity + ticket.upvotes;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getStatusHistory(String ticketId) async {
+    return List<Map<String, dynamic>>.from(_history[ticketId] ?? const <Map<String, dynamic>>[]);
   }
 }
 
@@ -337,5 +355,17 @@ class RealSupabaseBackend implements SupabaseBackend {
     if (res is num) return res.toInt();
     if (res is Map) return (res['priority'] as num).toInt();
     throw StateError('Unexpected ticket_priority result: $res');
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getStatusHistory(String ticketId) async {
+    // No dedicated table in contract; derive a minimal history from the ticket.
+    final rows = await _client.from('tickets').select().eq('id', ticketId);
+    final list = (rows as List).cast<Map<String, dynamic>>();
+    if (list.isEmpty) return <Map<String, dynamic>>[];
+    final t = list.first;
+    return <Map<String, dynamic>>[
+      {'status': t['status'], 'at': t['updated_at']},
+    ];
   }
 }

@@ -43,3 +43,19 @@ Ordered task checklist (from AGENTS.md). Tick only after flutter analyze + tests
 - TFLite model binary not bundled; `MockClassifier` is used (labelled).
 - `flutter build apk --debug` cannot run here (no Android SDK / ANDROID_HOME). 
 - Map heatmap is a simple intensity-circle approximation; ward boundaries not modelled (no ward dataset).
+
+## Follow-up tasks (user request)
+- [x] Map: real heatmap + ward-wise stats (sample ward data labelled)
+- [x] Priority: list by priority + "why ranked" (near-school/night boosts)
+- [x] UI: home, ticket details + status history, my reports, loading/empty/error, light+dark themes
+- [x] Authority dashboard: filter by status, ward, category
+- [x] Transit: several sample stops with crowd status + time since last check-in
+- [x] ML: training + TFLite export script in ml_training/ + dataset folder instructions (keep MockClassifier)
+- [x] Tests: dedup, priority, proof distance checks, offline sync, crowd expiry
+
+## Follow-up notes
+- Kept MockSupabase (no keys) and skipped APK build (no Android Studio/SDK) as requested.
+- Sample ward/sensitive-point data is clearly labelled SAMPLE in `lib/core/config/sample_wards.dart` and on the UI.
+- Priority "why ranked" uses `lib/core/priority.dart` (severity + upvotes + near-school/streetlight night boost).
+- Mock backend now records in-memory status history for ticket detail view.
+- Added/ran: `flutter analyze` (no issues) and `flutter test` (15 tests passed) after changes.
