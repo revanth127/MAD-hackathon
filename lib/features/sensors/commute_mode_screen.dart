@@ -85,6 +85,7 @@ class _CommuteModeScreenState extends State<CommuteModeScreen> {
           accuracy: pos.accuracy,
           photoUrl: null,
           reporterId: 'mock-reporter',
+          clientId: 'commute-${DateTime.now().microsecondsSinceEpoch}',
         );
         if (mounted) setState(() => _status = 'Suggested pothole reported (severity 2, lowest priority).');
       } else {

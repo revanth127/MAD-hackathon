@@ -88,6 +88,7 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
         lon: pos.longitude,
         accuracy: pos.accuracy,
         authorityId: _authorityId,
+        liveCamera: true,
       );
       setState(() => _status = 'Proof submitted for ${ticket.id}. Status -> pending_confirmation (citizen must confirm).');
       await _load();
@@ -97,15 +98,23 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
   }
 
   Future<void> _confirm(Ticket ticket) async {
-    await WardWatchSupabase.instance.confirmFix(ticket.id);
-    setState(() => _status = 'Ticket ${ticket.id} confirmed fixed.');
-    await _load();
+    try {
+      await WardWatchSupabase.instance.confirmFix(ticket.id);
+      setState(() => _status = 'Ticket ${ticket.id} confirmed fixed.');
+      await _load();
+    } catch (e) {
+      setState(() => _status = 'Confirm failed: $e');
+    }
   }
 
   Future<void> _reopen(Ticket ticket) async {
-    await WardWatchSupabase.instance.reopenTicket(ticket.id);
-    setState(() => _status = 'Ticket ${ticket.id} reopened.');
-    await _load();
+    try {
+      await WardWatchSupabase.instance.reopenTicket(ticket.id);
+      setState(() => _status = 'Ticket ${ticket.id} reopened.');
+      await _load();
+    } catch (e) {
+      setState(() => _status = 'Reopen failed: $e');
+    }
   }
 
   @override

@@ -5,6 +5,8 @@
 /// MockSupabase is used (Supabase project keys are "Needs me").
 library;
 
+import 'dart:math' as math;
+
 import 'package:supabase/supabase.dart';
 
 import 'models/bus_check_in.dart';
@@ -20,6 +22,7 @@ abstract class SupabaseBackend {
     required double accuracy,
     String? photoUrl,
     String? reporterId,
+    String? clientId,
   });
 
   Future<List<Ticket>> getTickets({String? category});
@@ -31,6 +34,7 @@ abstract class SupabaseBackend {
     required double lon,
     required double accuracy,
     required String authorityId,
+    bool liveCamera = true,
   });
 
   Future<void> confirmFix(String ticketId);
@@ -47,13 +51,24 @@ abstract class SupabaseBackend {
 /// Access to Supabase. Uses the real backend when dart-define values are
 /// set, otherwise the labelled MockSupabase.
 class WardWatchSupabase {
+  static SupabaseBackend? _instance;
+
   static SupabaseBackend get instance {
+    final existing = _instance;
+    if (existing != null) return existing;
     const String url = String.fromEnvironment('SUPABASE_URL');
     const String key = String.fromEnvironment('SUPABASE_ANON_KEY');
     if (url.isNotEmpty && key.isNotEmpty) {
-      return RealSupabaseBackend(SupabaseClient(url, key));
+      _instance = RealSupabaseBackend(SupabaseClient(url, key));
+    } else {
+      _instance = MockSupabase();
     }
-    return MockSupabase();
+    return _instance!;
+  }
+
+  /// Visible for tests.
+  static void resetForTest(SupabaseBackend backend) {
+    _instance = backend;
   }
 }
 
@@ -96,6 +111,15 @@ BusCheckIn _busCheckInFromRow(Map<String, dynamic> row) {
 }
 
 /// In-memory backend used when Supabase keys are missing (labelled mock).
+double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
+  const r = 6371000.0;
+  final dLat = (lat2 - lat1) * math.pi / 180.0;
+  final dLon = (lon2 - lon1) * math.pi / 180.0;
+  final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(lat1 * math.pi / 180.0) * math.cos(lat2 * math.pi / 180.0) * math.sin(dLon / 2) * math.sin(dLon / 2);
+  return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+}
+
 class MockSupabase implements SupabaseBackend {
   final List<Ticket> _tickets = <Ticket>[];
   final List<BusCheckIn> _busCheckIns = <BusCheckIn>[];
@@ -109,10 +133,24 @@ class MockSupabase implements SupabaseBackend {
     required double accuracy,
     String? photoUrl,
     String? reporterId,
+    String? clientId,
   }) async {
     final now = DateTime.now();
+    final id = clientId ?? 'mock-${_tickets.length + 1}';
+    final existing = _tickets.where((t) => t.id == id);
+    if (existing.isNotEmpty) return existing.first;
+    // Smart dedup (mock): same category, open, within 15m => merge/upvote.
+    for (final t in _tickets) {
+      if (t.status == TicketStatus.open && t.category == category) {
+        final d = _distanceMeters(t.lat, t.lon, lat, lon);
+        if (d <= 15) {
+          t.upvotes++;
+          return t;
+        }
+      }
+    }
     final ticket = Ticket(
-      id: 'mock-${_tickets.length + 1}',
+      id: id,
       reporterId: reporterId ?? 'mock-user',
       category: category,
       severity: severity,
@@ -143,8 +181,19 @@ class MockSupabase implements SupabaseBackend {
     required double lon,
     required double accuracy,
     required String authorityId,
+    bool liveCamera = true,
   }) async {
+    if (!liveCamera) {
+      throw StateError('live_camera photo required (no gallery)');
+    }
+    if (accuracy > 50) {
+      throw StateError('poor GPS accuracy');
+    }
     final ticket = _tickets.firstWhere((t) => t.id == ticketId);
+    final d = _distanceMeters(ticket.lat, ticket.lon, lat, lon);
+    if (d > 10) {
+      throw StateError('too far from ticket');
+    }
     ticket.status = TicketStatus.pending_confirmation;
   }
 
@@ -200,19 +249,21 @@ class RealSupabaseBackend implements SupabaseBackend {
     required double accuracy,
     String? photoUrl,
     String? reporterId,
+    String? clientId,
   }) async {
-    final res = await _client.rpc(
-      'submit_report',
-      params: <String, dynamic>{
-        'category': category,
-        'severity': severity,
-        'lat': lat,
-        'lon': lon,
-        'accuracy': accuracy,
-        'photo_url': photoUrl,
-        'reporter_id': reporterId,
-      },
-    );
+    final params = <String, dynamic>{
+      'category': category,
+      'severity': severity,
+      'lat': lat,
+      'lon': lon,
+      'accuracy': accuracy,
+      'photo_url': photoUrl,
+      'reporter_id': reporterId,
+    };
+    if (clientId != null) {
+      params['client_id'] = clientId;
+    }
+    final res = await _client.rpc('submit_report', params: params);
     return _ticketFromRow((res as Map).cast<String, dynamic>());
   }
 
@@ -238,6 +289,7 @@ class RealSupabaseBackend implements SupabaseBackend {
     required double lon,
     required double accuracy,
     required String authorityId,
+    bool liveCamera = true,
   }) async {
     await _client.rpc(
       'close_ticket',
@@ -248,6 +300,7 @@ class RealSupabaseBackend implements SupabaseBackend {
         'lat': lat,
         'lon': lon,
         'accuracy': accuracy,
+        'live_camera': liveCamera,
       },
     );
   }
@@ -280,6 +333,9 @@ class RealSupabaseBackend implements SupabaseBackend {
   @override
   Future<int> getTicketPriority(String ticketId) async {
     final res = await _client.rpc('ticket_priority', params: <String, dynamic>{'ticket_id': ticketId});
-    return (res as Map)['priority'] as int;
+    if (res is int) return res;
+    if (res is num) return res.toInt();
+    if (res is Map) return (res['priority'] as num).toInt();
+    throw StateError('Unexpected ticket_priority result: $res');
   }
 }

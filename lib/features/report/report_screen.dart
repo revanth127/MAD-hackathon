@@ -92,6 +92,7 @@ class _ReportScreenState extends State<ReportScreen> {
       _busy = true;
       _status = 'Submitting...';
     });
+    final clientId = 'rpt-${DateTime.now().microsecondsSinceEpoch}';
     try {
       final ticket = await WardWatchSupabase.instance.submitReport(
         category: _category,
@@ -101,9 +102,10 @@ class _ReportScreenState extends State<ReportScreen> {
         accuracy: _accuracy!,
         photoUrl: _photoPath,
         reporterId: 'mock-reporter',
+        clientId: clientId,
       );
       setState(() => _status = 'Submitted. Ticket ${ticket.id} (${ticket.status.name}), upvotes ${ticket.upvotes}.');
-    } catch (_) {
+    } catch (e) {
       await OfflineQueue.instance.enqueue(
         category: _category,
         severity: _severity,
@@ -113,7 +115,7 @@ class _ReportScreenState extends State<ReportScreen> {
         photoUrl: _photoPath,
         reporterId: 'mock-reporter',
       );
-      setState(() => _status = 'No network? Queued offline (client-generated id). Use Sync to retry.');
+      setState(() => _status = 'Submit failed ($e). Queued offline (client-generated id). Use Sync to retry.');
     } finally {
       setState(() => _busy = false);
     }

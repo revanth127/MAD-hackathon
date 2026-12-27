@@ -40,3 +40,18 @@ $$;
 -- Grants for the Supabase built-in roles (anon, authenticated, service_role).
 grant usage on schema storage to anon, authenticated, service_role;
 grant select on all tables in schema storage to anon, authenticated, service_role;
+
+-- Authenticated upload policies (real-mode photo upload; app still uses local paths in mock).
+drop policy if exists storage_objects_insert_ticket_photos on storage.objects;
+create policy storage_objects_insert_ticket_photos
+  on storage.objects
+  for insert
+  to authenticated
+  with check (bucket_id = 'ticket-photos' and owner = auth.uid());
+
+drop policy if exists storage_objects_insert_proof_photos on storage.objects;
+create policy storage_objects_insert_proof_photos
+  on storage.objects
+  for insert
+  to authenticated
+  with check (bucket_id = 'proof-photos' and owner = auth.uid() and public.is_authority(auth.uid()));

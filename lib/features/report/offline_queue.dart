@@ -85,6 +85,7 @@ class OfflineQueue {
           accuracy: (m['accuracy'] as num).toDouble(),
           photoUrl: m['photo_url'] as String?,
           reporterId: m['reporter_id'] as String?,
+          clientId: m['id'] as String?,
         );
         m['submitted'] = true;
         await box.put(key, m);
