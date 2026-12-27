@@ -8,12 +8,12 @@ Ordered task checklist (from AGENTS.md). Tick only after flutter analyze + tests
 - [x] report flow
 - [x] dedup
 - [x] map
-- [ ] Proof-of-Fix
-- [ ] bus crowding
+- [x] Proof-of-Fix
+- [x] bus crowding
 - [x] offline sync
 - [x] priority engine
 - [x] classifier
-- [ ] commute mode
+- [x] commute mode
 - [ ] review
 
 ## Needs me
