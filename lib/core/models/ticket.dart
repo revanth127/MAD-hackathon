@@ -30,7 +30,7 @@ class Ticket {
   final double lat;
   final double lon;
   final double accuracy;
-  final TicketStatus status;
+  TicketStatus status;
   int upvotes;
   final DateTime createdAt;
   final DateTime updatedAt;

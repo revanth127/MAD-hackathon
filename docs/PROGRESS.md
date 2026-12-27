@@ -5,14 +5,14 @@ Ordered task checklist (from AGENTS.md). Tick only after flutter analyze + tests
 - [x] project setup
 - [x] docs/CONTRACT.md
 - [x] Supabase backend
-- [ ] report flow
-- [ ] dedup
-- [ ] map
+- [x] report flow
+- [x] dedup
+- [x] map
 - [ ] Proof-of-Fix
 - [ ] bus crowding
-- [ ] offline sync
-- [ ] priority engine
-- [ ] classifier
+- [x] offline sync
+- [x] priority engine
+- [x] classifier
 - [ ] commute mode
 - [ ] review
 

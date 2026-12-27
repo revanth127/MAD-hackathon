@@ -3,10 +3,13 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:wardwatch/features/map/map_screen.dart';
+import 'package:wardwatch/features/report/report_screen.dart';
+
 abstract final class AppRouter {
   static final Map<String, WidgetBuilder> routes = {
-    '/map': (context) => const MapPage(),
-    '/report': (context) => const ReportPage(),
+    '/map': (context) => const MapScreen(),
+    '/report': (context) => const ReportScreen(),
     '/authority': (context) => const AuthorityPage(),
   };
 }
@@ -26,39 +29,19 @@ class HomePage extends StatelessWidget {
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: () => Navigator.pushNamed(context, '/report'),
-              child: const Text('Report'),
+              child: const Text('Report an issue'),
             ),
             ElevatedButton(
               onPressed: () => Navigator.pushNamed(context, '/map'),
-              child: const Text('Map'),
+              child: const Text('View map'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pushNamed(context, '/authority'),
+              child: const Text('Authority (Proof-of-Fix)'),
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-class MapPage extends StatelessWidget {
-  const MapPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Map')),
-      body: const Center(child: Text('Map coming soon')),
-    );
-  }
-}
-
-class ReportPage extends StatelessWidget {
-  const ReportPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Report')),
-      body: const Center(child: Text('Report flow coming soon')),
     );
   }
 }
@@ -70,7 +53,7 @@ class AuthorityPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Authority')),
-      body: const Center(child: Text('Authority coming soon')),
+      body: const Center(child: Text('Authority dashboard coming soon')),
     );
   }
 }
