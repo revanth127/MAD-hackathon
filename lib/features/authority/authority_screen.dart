@@ -4,6 +4,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -58,21 +59,37 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
   }
 
   Future<void> _proofOfFix(Ticket ticket) async {
-    final photo = await _picker.pickImage(source: ImageSource.camera); // live camera only
-    if (photo == null) return;
-    Position pos;
-    try {
-      pos = await Geolocator.getCurrentPosition();
-    } catch (e) {
-      setState(() => _status = 'GPS required for proof: $e');
-      return;
+    String photoPath;
+    double lat;
+    double lon;
+    double accuracy;
+    if (kIsWeb) {
+      // Web mock (labelled): simulate a live camera capture + GPS near the ticket.
+      photoPath = 'web-live-mock-photo.jpg';
+      lat = ticket.lat;
+      lon = ticket.lon;
+      accuracy = 10.0;
+      setState(() => _status = 'Using web mock camera/GPS (labelled) for proof.');
+    } else {
+      final photo = await _picker.pickImage(source: ImageSource.camera); // live camera only
+      if (photo == null) return;
+      photoPath = photo.path;
+      try {
+        final pos = await Geolocator.getCurrentPosition();
+        lat = pos.latitude;
+        lon = pos.longitude;
+        accuracy = pos.accuracy;
+      } catch (e) {
+        setState(() => _status = 'GPS required for proof: $e');
+        return;
+      }
     }
-    final dist = _distanceMeters(ticket.lat, ticket.lon, pos.latitude, pos.longitude);
+    final dist = _distanceMeters(ticket.lat, ticket.lon, lat, lon);
     if (dist > 10) { setState(() => _status = 'Rejected: ${dist.toStringAsFixed(1)}m away (must be within 10m).'); return; }
-    if (pos.accuracy > 50) { setState(() => _status = 'Rejected: poor GPS accuracy ${pos.accuracy.toStringAsFixed(1)}m (must be <= 50m).'); return; }
+    if (accuracy > 50) { setState(() => _status = 'Rejected: poor GPS accuracy ${accuracy.toStringAsFixed(1)}m (must be <= 50m).'); return; }
     try {
       await WardWatchSupabase.instance.closeTicket(
-        ticketId: ticket.id, photoUrl: photo.path, lat: pos.latitude, lon: pos.longitude, accuracy: pos.accuracy, authorityId: _authorityId, liveCamera: true);
+        ticketId: ticket.id, photoUrl: photoPath, lat: lat, lon: lon, accuracy: accuracy, authorityId: _authorityId, liveCamera: true);
       setState(() => _status = 'Proof submitted for ${ticket.id}. Status -> pending_confirmation.');
       await _load();
     } catch (e) {

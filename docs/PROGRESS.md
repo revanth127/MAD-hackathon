@@ -53,6 +53,13 @@ Ordered task checklist (from AGENTS.md). Tick only after flutter analyze + tests
 - [x] ML: training + TFLite export script in ml_training/ + dataset folder instructions (keep MockClassifier)
 - [x] Tests: dedup, priority, proof distance checks, offline sync, crowd expiry
 
+## Web follow-up
+- Added Flutter web support (`flutter create --platforms=web .`).
+- Web-safe labelled mocks for camera/GPS/sensors on web (kIsWeb guards); MockClassifier kept.
+- MockSupabase seeds labelled sample tickets + bus check-ins so map/lists/dashboard aren't empty.
+- Verified: `flutter run -d web-server --web-port=8085` compiled and served HTTP 200 (no compile/runtime errors in log). Chrome browser not installed in this environment, but web target builds/runs via web-server.
+- `flutter analyze`: No issues found. `flutter test`: 15 tests passed.
+
 ## Follow-up notes
 - Kept MockSupabase (no keys) and skipped APK build (no Android Studio/SDK) as requested.
 - Sample ward/sensitive-point data is clearly labelled SAMPLE in `lib/core/config/sample_wards.dart` and on the UI.

@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sensors_plus/sensors_plus.dart';
@@ -30,12 +31,39 @@ class _CommuteModeScreenState extends State<CommuteModeScreen> {
   static const double _minSpeedMps = 2.0; // ~7 km/h
 
   void _start() {
+    if (kIsWeb) {
+      setState(() { _running = true; _status = 'Web mock mode: use "Simulate bump" (sensors limited on web).'; });
+      return;
+    }
     _accSub?.cancel();
     _accSub = accelerometerEventStream().listen(_onAccel);
     setState(() {
       _running = true;
       _status = 'Listening for bumps (suggestions only)...';
     });
+  }
+
+  Future<void> _simulateBump() async {
+    // Labelled web/demo mock.
+    _lastMagnitude = 22.0;
+    _lastPosition = null;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Suggested pothole detected (mock)'),
+        content: const Text('Simulated spike 22.0 m/s² at ~18 km/h near 12.9716,77.5946 (labelled mock). Confirm to report?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Dismiss')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm report')),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await WardWatchSupabase.instance.submitReport(category: 'pothole', severity: 2, lat: 12.9716, lon: 77.5946, accuracy: 15, photoUrl: null, reporterId: 'mock-reporter', clientId: 'commute-web-${DateTime.now().microsecondsSinceEpoch}');
+      if (mounted) setState(() => _status = 'Suggested pothole reported (mock).');
+    } else {
+      if (mounted) setState(() => _status = 'Suggestion dismissed.');
+    }
   }
 
   void _stop() {
@@ -122,6 +150,8 @@ class _CommuteModeScreenState extends State<CommuteModeScreen> {
                 ElevatedButton(onPressed: _running ? null : _start, child: const Text('Start')),
                 const SizedBox(width: 8),
                 OutlinedButton(onPressed: _running ? _stop : null, child: const Text('Stop')),
+                const SizedBox(width: 8),
+                if (kIsWeb) OutlinedButton(onPressed: _simulateBump, child: const Text('Simulate bump (web mock)')),
               ],
             ),
             const SizedBox(height: 16),

@@ -64,7 +64,7 @@ class WardWatchSupabase {
     if (url.isNotEmpty && key.isNotEmpty) {
       _instance = RealSupabaseBackend(SupabaseClient(url, key));
     } else {
-      _instance = MockSupabase();
+      _instance = MockSupabase(seedSampleData: true);
     }
     return _instance!;
   }
@@ -128,9 +128,37 @@ class MockSupabase implements SupabaseBackend {
   final List<BusCheckIn> _busCheckIns = <BusCheckIn>[];
   final Map<String, List<Map<String, dynamic>>> _history = <String, List<Map<String, dynamic>>>{};
 
+  MockSupabase({bool seedSampleData = false}) {
+    if (seedSampleData) _seedSampleData();
+  }
+
   void _record(String ticketId, String status) {
     _history.putIfAbsent(ticketId, () => <Map<String, dynamic>>[]);
     _history[ticketId]!.add(<String, dynamic>{'status': status, 'at': DateTime.now().toIso8601String()});
+  }
+
+  void _seedSampleData() {
+    final now = DateTime.now();
+    void add(String id, String cat, int sev, double lat, double lon, TicketStatus st, int up, int minsAgo, String reporter) {
+      final t = Ticket(id: id, reporterId: reporter, category: cat, severity: sev, photoUrl: null, lat: lat, lon: lon, accuracy: 8, status: st, upvotes: up, createdAt: now.subtract(Duration(minutes: minsAgo)), updatedAt: now.subtract(Duration(minutes: minsAgo)));
+      _tickets.add(t);
+      _record(id, 'open');
+      if (st == TicketStatus.pending_confirmation || st == TicketStatus.confirmed) _record(id, 'pending_confirmation');
+      if (st == TicketStatus.confirmed) _record(id, 'confirmed');
+    }
+    // SAMPLE tickets (labelled) across sample wards
+    add('sample-1', 'pothole', 4, 12.9719, 77.6412, TicketStatus.open, 3, 120, 'mock-reporter');
+    add('sample-2', 'stagnant_water', 3, 12.9726, 77.6451, TicketStatus.open, 1, 90, 'citizen-2'); // near sample sensitive point
+    add('sample-3', 'garbage_mosquito', 4, 12.9355, 77.6248, TicketStatus.pending_confirmation, 2, 60, 'mock-reporter');
+    add('sample-4', 'streetlight', 2, 12.9270, 77.5850, TicketStatus.confirmed, 0, 240, 'citizen-3');
+    add('sample-5', 'damaged_road', 5, 13.1000, 77.5950, TicketStatus.open, 5, 30, 'citizen-4');
+    add('sample-6', 'drainage_sewage', 3, 12.9690, 77.6400, TicketStatus.open, 0, 15, 'mock-reporter');
+    // SAMPLE bus check-ins
+    _busCheckIns.addAll([
+      BusCheckIn(id: 'bus-s1', stopId: 'STOP-1', userId: 'citizen-1', level: BusLevel.overcrowded, createdAt: now.subtract(const Duration(minutes: 5)), expiresAt: now.add(const Duration(minutes: 25))),
+      BusCheckIn(id: 'bus-s2', stopId: 'STOP-2', userId: 'citizen-2', level: BusLevel.moderate, createdAt: now.subtract(const Duration(minutes: 12)), expiresAt: now.add(const Duration(minutes: 18))),
+      BusCheckIn(id: 'bus-s3', stopId: 'STOP-3', userId: 'citizen-3', level: BusLevel.low, createdAt: now.subtract(const Duration(minutes: 2)), expiresAt: now.add(const Duration(minutes: 28))),
+    ]);
   }
 
   @override

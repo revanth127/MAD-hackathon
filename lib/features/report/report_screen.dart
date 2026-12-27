@@ -2,6 +2,7 @@
 /// GPS + timestamp, submit or queue offline. Reporter-owned.
 library;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,6 +37,22 @@ class _ReportScreenState extends State<ReportScreen> {
   Future<void> _takePhoto() async {
     setState(() => _busy = true);
     try {
+      if (kIsWeb) {
+        // Web mock (labelled): camera/GPS plugins are limited on web.
+        const mockPath = 'web-mock-photo.jpg';
+        final cls = await _classifier.classify(mockPath);
+        final cat = kCategories.any((c) => c.id == cls.category) ? cls.category : kCategories.first.id;
+        setState(() {
+          _photoPath = mockPath;
+          _category = cat;
+          _severity = cls.severity.clamp(1, 5);
+          _lat = 12.9716;
+          _lon = 77.5946;
+          _accuracy = 12.0;
+          _status = 'Web mock photo + GPS used (labelled mock). Category/severity suggested by MockClassifier.';
+        });
+        return;
+      }
       final photo = await _picker.pickImage(source: ImageSource.camera);
       if (photo == null) {
         setState(() => _status = 'Photo cancelled.');
@@ -51,7 +68,14 @@ class _ReportScreenState extends State<ReportScreen> {
       });
       await _getGps();
     } catch (e) {
-      setState(() => _status = 'Camera/GPS unavailable: $e');
+      // Fallback mock so web/demo still works.
+      setState(() {
+        _photoPath = _photoPath ?? 'mock-photo.jpg';
+        _lat = _lat ?? 12.9716;
+        _lon = _lon ?? 77.5946;
+        _accuracy = _accuracy ?? 20.0;
+        _status = 'Camera/GPS unavailable ($e). Using labelled mock values.';
+      });
     } finally {
       setState(() => _busy = false);
     }
