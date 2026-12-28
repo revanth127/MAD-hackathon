@@ -1,41 +1,21 @@
 {
-  "name": "wardwatch-mnv3s-4class",
-  "status": "NOT_TRAINED",
-  "reason": "Training was not run in this environment: TensorFlow is not installed and the source datasets could not be downloaded programmatically (Cloudflare challenge blocked data.mendeley.com). See ml_training/README.md for exact download/train steps.",
-  "architecture": "MobileNetV3Small (ImageNet) + GAP + Dropout(0.25) + Dense(4, softmax)",
-  "input": {
-    "size": [224, 224, 3],
-    "dtype": "float32",
-    "range": "raw [0,255] RGB; model graph includes Rescaling(1/127.5, offset=-1)"
+  "name": "CivicPin 4-class civic issue classifier",
+  "source": "https://github.com/Tanay-Tole/CivicPin",
+  "file": "assets/models/civicpin_model.tflite",
+  "labels_file": "assets/models/labels.txt",
+  "labels_order": ["Garbage", "Water_Leak_Sewer", "Potholes", "Others"],
+  "input": {"width": 128, "height": 128, "channels": 3, "type": "float32", "normalization": "[0,1] (pixel/255.0)"},
+  "output": {"type": "softmax", "classes": 4},
+  "preprocessing": "Resize with shrinkSmoothly (halve then final scale) to 128x128 RGB, normalize to 0..1 (per CivicPin app/docs).",
+  "mapping_to_app_categories": {
+    "Potholes": "pothole",
+    "Garbage": "garbage_mosquito",
+    "Water_Leak_Sewer": "drainage_sewage",
+    "Others": "uncertain (user can change)"
   },
-  "output": {
-    "type": "softmax",
-    "classes": ["pothole", "garbage", "stagnant_water", "other"],
-    "labels_file": "labels.txt"
-  },
-  "uncertain_policy": {
-    "uncertain_when": [
-      "top_confidence < 0.55",
-      "top1-top2 margin < 0.10",
-      "predicted class is 'other'"
-    ],
-    "app_mapping": {
-      "pothole": "pothole",
-      "garbage": "garbage_mosquito",
-      "stagnant_water": "stagnant_water",
-      "other": "uncertain (no direct civic category)"
-    }
-  },
-  "datasets": {
-    "zndzygc3p3": {
-      "url": "https://data.mendeley.com/datasets/zndzygc3p3/2",
-      "doi": "10.17632/zndzygc3p3.2",
-      "license": "CC BY 4.0"
-    },
-    "y6zyrnxbfm": {
-      "url": "https://data.mendeley.com/datasets/y6zyrnxbfm/4",
-      "doi": "10.17632/y6zyrnxbfm.4",
-      "license": "CC BY 4.0"
-    }
-  }
+  "uncertain_rule": "Others or confidence < 0.6 => uncertain; MockClassifier remains labelled fallback on web.",
+  "dataset_credits": [
+    "Maske, Jakate, Thakare, Lokhande (2025). Urban Civic Issues Image Dataset: Potholes and Garbage (QR4Change). Mendeley Data, V2. doi:10.17632/zndzygc3p3.2 (CC BY 4.0).",
+    "Wang, Y. (2024). Urban Flood Image Dataset. HydroShare. hydroshare.org/resource/24866122a6ee456c8f7c80aa87a9abcb (CC BY 4.0)."
+  ]
 }

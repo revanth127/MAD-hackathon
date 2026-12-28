@@ -1,45 +1,29 @@
-/// TFLite-backed on-device classifier (MobileNetV3Small, 4 classes).
+/// CivicPin TFLite classifier (Tanay Tole / CivicPin).
 ///
-/// Model contract (see ml_training/README.md):
-/// - input: 224x224 RGB float32, raw [0..255] pixels (model graph rescales
-///   internally to [-1, 1] via Rescaling(1/127.5, offset=-1)).
-/// - output: softmax over 4 classes in assets/models/labels.txt order:
-///   [pothole, garbage, stagnant_water, other]
+/// Model: assets/models/civicpin_model.tflite
+/// Labels: assets/models/labels.txt (file order preserved)
+/// Preprocessing (per CivicPin docs/app code): 128x128 RGB, float32 0..1.
+/// Resize: shrinkSmoothly (halve repeatedly, then final scale) as in
+/// CivicIssueClassifier.java, approximated in Dart.
+/// Output: 4-class softmax.
 ///
-/// This classifier maps model labels to app categories:
-///   pothole        -> pothole
-///   garbage        -> garbage_mosquito
-///   stagnant_water -> stagnant_water
-///   other          -> (no civic category) => uncertain
-///
-/// "Uncertain" is returned when the model is not confident enough to make a
-/// safe suggestion. This is represented as a [TfliteClassification] with
-/// [isUncertain] == true (and [category] set to the best civic guess when
-/// available, or 'pothole' as a harmless placeholder when the model is
-/// missing/unreadable). Callers can check `result is TfliteClassification &&
-/// result.isUncertain`.
-///
-/// Dependencies: uses only packages already in pubspec (tflite_flutter) and
-/// Flutter's dart:ui for image decode/resize. No extra pubspec deps required.
-///
-/// This is a real classifier implementation. It is NOT a mock. If the model
-/// asset is missing, it returns an explicit uncertain result rather than
-/// faking a confident prediction.
+/// Label mapping to WardWatch categories:
+///   Potholes          -> pothole
+///   Garbage           -> garbage_mosquito
+///   Water_Leak_Sewer  -> drainage_sewage
+///   Others / confidence < 0.6 -> uncertain (user can change category)
 library;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:tflite_flutter/tflite_flutter.dart';
 import 'package:wardwatch/core/classifier.dart';
 
 import 'file_bytes.dart';
 
-/// Classification result with confidence/uncertainty metadata.
-///
-/// Extends the lead-owned [Classification] so it can be returned anywhere a
-/// [Classification] is expected (no core contract change required).
 class TfliteClassification extends Classification {
   const TfliteClassification({
     required super.category,
@@ -50,17 +34,9 @@ class TfliteClassification extends Classification {
     required this.scores,
   });
 
-  /// True when the model output should not be trusted as a confident suggestion.
-  /// The UI should prompt the user to pick a category manually.
   final bool isUncertain;
-
-  /// Top softmax probability (0..1).
   final double confidence;
-
-  /// Raw model label (one of: pothole, garbage, stagnant_water, other).
   final String modelLabel;
-
-  /// Softmax scores by model label.
   final Map<String, double> scores;
 
   @override
@@ -72,11 +48,10 @@ class TfliteClassification extends Classification {
 
 class TfliteClassifier implements Classifier {
   TfliteClassifier({
-    this.modelAssetPath = 'assets/models/model.tflite',
+    this.modelAssetPath = 'assets/models/civicpin_model.tflite',
     this.labelsAssetPath = 'assets/models/labels.txt',
-    this.uncertainConfidenceThreshold = 0.55,
-    this.uncertainMarginThreshold = 0.10,
-    this.inputSize = 224,
+    this.uncertainConfidenceThreshold = 0.6,
+    this.inputSize = 128,
     Interpreter? interpreter,
     List<String>? labels,
   })  : _interpreter = interpreter,
@@ -84,13 +59,7 @@ class TfliteClassifier implements Classifier {
 
   final String modelAssetPath;
   final String labelsAssetPath;
-
-  /// Below this top-1 confidence => uncertain.
   final double uncertainConfidenceThreshold;
-
-  /// Below this (top1 - top2) margin => uncertain.
-  final double uncertainMarginThreshold;
-
   final int inputSize;
 
   Interpreter? _interpreter;
@@ -98,13 +67,12 @@ class TfliteClassifier implements Classifier {
   bool _loadAttempted = false;
 
   static const Map<String, String> _labelToCategory = {
-    'pothole': 'pothole',
-    'garbage': 'garbage_mosquito',
-    'stagnant_water': 'stagnant_water',
-    // 'other' has no civic category mapping.
+    'Potholes': 'pothole',
+    'Garbage': 'garbage_mosquito',
+    'Water_Leak_Sewer': 'drainage_sewage',
+    // 'Others' => uncertain
   };
 
-  /// Loads the model + labels. Safe to call multiple times.
   Future<void> load() async {
     if (_interpreter != null && _labels != null) return;
     if (_loadAttempted) return;
@@ -115,7 +83,6 @@ class TfliteClassifier implements Classifier {
       _labels = await _loadLabels(labelsAssetPath);
       _validateShape();
     } catch (e) {
-      // Keep nulls; classify() will return an explicit uncertain result.
       _interpreter = null;
       _labels = null;
       // ignore: avoid_print
@@ -124,11 +91,12 @@ class TfliteClassifier implements Classifier {
   }
 
   Future<Interpreter> _loadInterpreter(InterpreterOptions options) async {
-    // Try configured path, then common variants.
     final candidates = <String>{
       modelAssetPath,
       modelAssetPath.replaceFirst('assets/', ''),
       modelAssetPath.split('/').last,
+      'civicpin_model.tflite',
+      'assets/models/civicpin_model.tflite',
     }.where((s) => s.isNotEmpty).toList();
     Object? lastError;
     for (final path in candidates) {
@@ -146,9 +114,7 @@ class TfliteClassifier implements Classifier {
       final data = await rootBundle.loadString(path);
       return _parseLabels(data);
     } catch (_) {
-      // File fallback omitted for web-safe build.
-      // Default contract labels.
-      return const ['pothole', 'garbage', 'stagnant_water', 'other'];
+      return const ['Garbage', 'Water_Leak_Sewer', 'Potholes', 'Others'];
     }
   }
 
@@ -157,9 +123,17 @@ class TfliteClassifier implements Classifier {
         .split(RegExp(r'\r?\n'))
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
+        .map((line) {
+          // CivicPin format: "0 Garbage" -> "Garbage" (keep file order)
+          final space = line.indexOf(' ');
+          if (space > 0 && int.tryParse(line.substring(0, space)) != null) {
+            return line.substring(space + 1).trim();
+          }
+          return line;
+        })
         .toList();
     return labels.isEmpty
-        ? const ['pothole', 'garbage', 'stagnant_water', 'other']
+        ? const ['Garbage', 'Water_Leak_Sewer', 'Potholes', 'Others']
         : labels;
   }
 
@@ -167,28 +141,18 @@ class TfliteClassifier implements Classifier {
     final i = _interpreter!;
     final inShape = i.getInputTensor(0).shape;
     final outShape = i.getOutputTensor(0).shape;
-    // Expected: [1, 224, 224, 3] and [1, 4]
-    if (inShape.length != 4 ||
-        inShape[1] != inputSize ||
-        inShape[2] != inputSize ||
-        inShape[3] != 3) {
+    if (inShape.length != 4 || inShape[1] != inputSize || inShape[2] != inputSize || inShape[3] != 3) {
       // ignore: avoid_print
-      print(
-        'TfliteClassifier: unexpected input shape $inShape '
-        '(expected [1,$inputSize,$inputSize,3])',
-      );
+      print('TfliteClassifier: unexpected input shape $inShape (expected [1,$inputSize,$inputSize,3])');
     }
     if (outShape.isEmpty || outShape.last != (_labels?.length ?? 4)) {
       // ignore: avoid_print
-      print(
-        'TfliteClassifier: unexpected output shape $outShape for labels ${_labels?.length}',
-      );
+      print('TfliteClassifier: unexpected output shape $outShape for labels ${_labels?.length}');
     }
   }
 
   bool get isLoaded => _interpreter != null && _labels != null;
-  List<String> get labels =>
-      List.unmodifiable(_labels ?? const ['pothole', 'garbage', 'stagnant_water', 'other']);
+  List<String> get labels => List.unmodifiable(_labels ?? const ['Garbage', 'Water_Leak_Sewer', 'Potholes', 'Others']);
 
   @override
   Future<Classification> classify(String imagePath) async {
@@ -203,7 +167,6 @@ class TfliteClassifier implements Classifier {
         scores: {},
       );
     }
-
     try {
       final input = await _preprocess(imagePath);
       final output = List.generate(1, (_) => List.filled(_labels!.length, 0.0));
@@ -224,37 +187,59 @@ class TfliteClassifier implements Classifier {
     }
   }
 
-  /// Decodes and resizes the image to [inputSize]x[inputSize], returning
-  /// an NHWC float32 tensor with raw [0..255] RGB values.
-  /// The model graph applies Rescaling(1/127.5, offset=-1) internally.
+  /// Preprocess to match CivicPin: 128x128 RGB, float32 [0,1].
+  /// Resize uses shrinkSmoothly approximation (progressive halving then final).
   Future<List<List<List<List<double>>>>> _preprocess(String imagePath) async {
     if (kIsWeb) {
       throw UnsupportedError('TfliteClassifier not supported on web; use MockClassifier.');
     }
     final bytes = await readImageBytes(imagePath);
-    final codec = await ui.instantiateImageCodec(
-      bytes,
-      targetWidth: inputSize,
-      targetHeight: inputSize,
-    );
-    final frame = await codec.getNextFrame();
-    final image = frame.image;
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (byteData == null) {
-      image.dispose();
-      throw StateError('Unable to decode image: $imagePath');
+
+    // Decode to an intermediate size for shrinkSmoothly approximation.
+    final codec0 = await ui.instantiateImageCodec(bytes);
+    final frame0 = await codec0.getNextFrame();
+    final srcW = frame0.image.width;
+    final srcH = frame0.image.height;
+    frame0.image.dispose();
+
+    // Halve until close to target, then final target size (matches shrinkSmoothly).
+    int tw = srcW;
+    int th = srcH;
+    while (tw >= 2 * inputSize && th >= 2 * inputSize) {
+      tw = (tw / 2).floor();
+      th = (th / 2).floor();
     }
-    final rgba = byteData.buffer.asUint8List();
-    image.dispose();
+    // Decode at intermediate then final; if already small just decode at target.
+    Uint8List rgba;
+    if (tw != srcW || th != srcH) {
+      // intermediate decode
+      final codecMid = await ui.instantiateImageCodec(bytes, targetWidth: tw, targetHeight: th);
+      final frameMid = await codecMid.getNextFrame();
+      final midData = await frameMid.image.toByteData(format: ui.ImageByteFormat.png);
+      frameMid.image.dispose();
+      final midBytes = midData!.buffer.asUint8List();
+      final codecFinal = await ui.instantiateImageCodec(midBytes, targetWidth: inputSize, targetHeight: inputSize);
+      final frameFinal = await codecFinal.getNextFrame();
+      final bd = await frameFinal.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      frameFinal.image.dispose();
+      rgba = bd!.buffer.asUint8List();
+    } else {
+      final codec = await ui.instantiateImageCodec(bytes, targetWidth: inputSize, targetHeight: inputSize);
+      final frame = await codec.getNextFrame();
+      final bd = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      frame.image.dispose();
+      rgba = bd!.buffer.asUint8List();
+    }
 
     return [
       List.generate(inputSize, (y) {
         return List.generate(inputSize, (x) {
           final i = (y * inputSize + x) * 4;
+          // Normalize to [0,1] as in CivicPin: r/255.0f
           return <double>[
-            rgba[i].toDouble(), // R
-            rgba[i + 1].toDouble(), // G
-            rgba[i + 2].toDouble(), // B
+            rgba[i].toDouble() / 255.0,
+            rgba[i + 1].toDouble() / 255.0,
+            rgba[i + 2].toDouble() / 255.0,
           ];
         });
       }),
@@ -268,34 +253,26 @@ class TfliteClassifier implements Classifier {
       scores[labels[i]] = probs[i];
     }
 
-    // Sort by confidence desc.
-    final ranked = scores.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final top = ranked.isNotEmpty ? ranked[0] : const MapEntry('other', 0.0);
-    final second = ranked.length > 1 ? ranked[1].value : 0.0;
-    final margin = top.value - second;
+    final ranked = scores.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final top = ranked.isNotEmpty ? ranked[0] : const MapEntry('Others', 0.0);
 
-    final isOther = top.key == 'other';
+    final isOthers = top.key == 'Others';
     final lowConfidence = top.value < uncertainConfidenceThreshold;
-    final lowMargin = margin < uncertainMarginThreshold;
-    final isUncertain = isOther || lowConfidence || lowMargin;
+    final isUncertain = isOthers || lowConfidence;
 
-    // Map to app category. If 'other' wins, pick the best civic class for a
-    // suggestion but mark uncertain.
     String category;
     if (_labelToCategory.containsKey(top.key)) {
       category = _labelToCategory[top.key]!;
     } else {
-      // top is 'other' (or unknown) — suggest best civic class if any.
+      // Others or unknown: suggest best mapped civic class if any, else pothole placeholder.
       final bestCivic = ranked.firstWhere(
         (e) => _labelToCategory.containsKey(e.key),
-        orElse: () => const MapEntry('pothole', 0.0),
+        orElse: () => const MapEntry('Potholes', 0.0),
       );
       category = _labelToCategory[bestCivic.key] ?? 'pothole';
     }
 
     final severity = _severityFor(top.value, isUncertain);
-
     return TfliteClassification(
       category: category,
       severity: severity,
@@ -308,7 +285,6 @@ class TfliteClassifier implements Classifier {
 
   static int _severityFor(double confidence, bool uncertain) {
     if (uncertain) return 1;
-    // Simple confidence->severity heuristic (user can override in UI).
     if (confidence >= 0.85) return 4;
     if (confidence >= 0.70) return 3;
     return 2;

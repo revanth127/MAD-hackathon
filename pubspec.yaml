@@ -34,3 +34,4 @@ flutter:
   assets:
     - assets/models/labels.txt
     - assets/models/model_card.json
+    - assets/models/civicpin_model.tflite

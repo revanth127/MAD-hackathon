@@ -11,13 +11,13 @@ Mobile-first Flutter app to report, verify, and track civic issues in under 10 s
 - **Bus crowd check-in** (`lib/features/transit/bus_crowd_screen.dart`): Low/Moderate/Overcrowded per stop, 30-min expiry, periodic refresh (Realtime subscription when Supabase is configured).
 - **Offline queue** (`lib/features/report/offline_queue.dart`): Hive queue with client-generated ids; sync retries do not duplicate (idempotent by `client_id`).
 - **Priority engine**: `ticket_priority` SQL RPC (severity + upvotes + boost for stagnant_water/garbage_mosquito near schools/streetlights at night); mock returns severity+upvotes.
-- **Classifier**: `Classifier` interface (`lib/core/classifier.dart`) with `MockClassifier` (`lib/ml/mock_classifier.dart`, labelled mock).
+- **Classifier**: `Classifier` interface (`lib/core/classifier.dart`) with CivicPin TFLite model (`lib/ml/tflite_classifier.dart`) and `MockClassifier` labelled fallback (web/fallback).
 - **Commute mode** (`lib/features/sensors/commute_mode_screen.dart`): accelerometer spike + GPS speed => *suggested* pothole the user confirms (lowest priority).
 
 ## What is mocked / labelled
 
 - `MockSupabase` (`lib/core/supabase.dart`): in-memory backend used when Supabase keys are not provided. Labelled mock; shares state across screens.
-- `MockClassifier` (`lib/ml/mock_classifier.dart`): deterministic fake category/severity. **No real TFLite model is bundled.**
+- `MockClassifier` (`lib/ml/mock_classifier.dart`): deterministic fake category/severity used as labelled fallback (and on web).
 - Auth/roles: reporter is `mock-reporter`, authority is `mock-authority` (no real Supabase Auth session).
 - Photo storage: photo paths are local file paths; real Supabase Storage upload is not wired (SQL buckets/policies exist).
 - Bus realtime: polling fallback; real Supabase Realtime needs keys.
@@ -30,7 +30,7 @@ Mobile-first Flutter app to report, verify, and track civic issues in under 10 s
    - `--dart-define=SUPABASE_ANON_KEY=<anon-key>`
    Do **not** put the `service_role` key in the app (RLS is enabled).
 2. **Auth/users**: configure Supabase Auth (anon/email/OTP) so `auth.uid()` exists; create authority users (`profiles.role='authority'` or `auth.users.raw_app_metadata.role='authority'`).
-3. **TFLite model**: place a model at `assets/models/mobilenet.tflite` and wire the real classifier (interface is ready). Until then the labelled `MockClassifier` is used.
+3. **TFLite model**: CivicPin model is bundled (`assets/models/civicpin_model.tflite`). `MockClassifier` remains fallback on web / when model unavailable.
 4. **Android SDK** (to build APK). This environment has no `ANDROID_HOME`; `flutter build apk --debug` fails here for that reason.
 5. **Real device / emulator photos**: camera/GPS/accelerometer need a real device or configured emulator.
 
@@ -70,6 +70,11 @@ flutter build apk --debug
 - `docs/CONTRACT.md` — schema/RPC/model contract.
 - `docs/PROGRESS.md` — task checklist and notes.
 
+
+## ML model credit
+
+- **CivicPin** classifier (`assets/models/civicpin_model.tflite`, `labels.txt`) by Tanay Tole / CivicPin (https://github.com/Tanay-Tole/CivicPin). Integrated behind the app's `Classifier` interface via `tflite_flutter` (128x128 RGB 0..1, 4-class softmax; labels kept in file order). Mapping: Potholes→pothole, Garbage→garbage_mosquito, Water_Leak_Sewer→drainage_sewage; Others or confidence < 0.6 → uncertain (user can change).
+- Training data credits (CC BY 4.0): Maske, Jakate, Thakare, Lokhande (2025). *Urban Civic Issues Image Dataset: Potholes and Garbage (QR4Change).* Mendeley Data, V2. doi:10.17632/zndzygc3p3.2. Wang, Y. (2024). *Urban Flood Image Dataset.* HydroShare. (CC BY 4.0). Photos used for training only.
 ## Notes
 
 - This environment's Flutter deprecates `package:flutter/material.dart`; the code imports `package:material_ui/material_ui.dart` (the bundled Material package).

@@ -1,14 +1,8 @@
-# WardWatch model assets
+# Models
 
-- `labels.txt` — 4-class label order for the classifier (`pothole`, `garbage`, `stagnant_water`, `other`).
-- `model.tflite` — **NOT PRESENT YET**. Produced by `ml_training/train_and_export_tflite.py` after the dataset is prepared and training is run.
-- `model_card.json` — model contract / status.
-
-The app currently uses `lib/ml/mock_classifier.dart` (labelled fallback). The real
-classifier is `lib/ml/tflite_classifier.dart`, which returns an explicit **uncertain**
-result when the model is missing or confidence is low.
-
-To produce the real model:
-1. Download datasets into `ml_training/raw/` (see `ml_training/README.md`).
-2. `python ml_training/prepare_dataset.py --raw ml_training/raw --out ml_training/prepared`
-3. `python ml_training/train_and_export_tflite.py --data ml_training/prepared --out assets/models/model.tflite`
+- `civicpin_model.tflite` + `labels.txt` — CivicPin classifier by Tanay Tole / CivicPin (https://github.com/Tanay-Tole/CivicPin).
+- Preprocessing: 128x128 RGB, float32 [0,1] (pixel/255), shrinkSmoothly resize (per CivicPin docs/app code).
+- Labels (file order): Garbage, Water_Leak_Sewer, Potholes, Others.
+- Mapping: Potholes->pothole, Garbage->garbage_mosquito, Water_Leak_Sewer->drainage_sewage; Others or confidence < 0.6 => uncertain.
+- Dataset credits (CC BY 4.0): QR4Change (Mendeley Data, doi:10.17632/zndzygc3p3.2) and Urban Flood Image Dataset (HydroShare).
+- `MockClassifier` remains the labelled fallback (and used on web).
