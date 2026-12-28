@@ -27,7 +27,7 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
   bool _loading = true;
   String? _error;
   String _status = '';
-  final String _authorityId = 'mock-authority'; // labelled mock
+  String get _authorityId => WardWatchSupabase.currentUserId ?? 'mock-authority'; // mock fallback
 
   String _statusFilter = 'all';
   String _categoryFilter = 'all';
@@ -74,6 +74,15 @@ class _AuthorityScreenState extends State<AuthorityScreen> {
       final photo = await _picker.pickImage(source: ImageSource.camera); // live camera only
       if (photo == null) return;
       photoPath = photo.path;
+      if (WardWatchSupabase.hasRealConfig) {
+        try {
+          final bytes = await photo.readAsBytes();
+          final name = 'proof-${DateTime.now().microsecondsSinceEpoch}.jpg';
+          photoPath = await WardWatchSupabase.uploadPhoto(bucket: 'proof-photos', objectName: name, bytes: bytes, contentType: 'image/jpeg');
+        } catch (_) {
+          photoPath = photo.path;
+        }
+      }
       try {
         final pos = await Geolocator.getCurrentPosition();
         lat = pos.latitude;

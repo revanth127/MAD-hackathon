@@ -66,3 +66,9 @@ Ordered task checklist (from AGENTS.md). Tick only after flutter analyze + tests
 - Priority "why ranked" uses `lib/core/priority.dart` (severity + upvotes + near-school/streetlight night boost).
 - Mock backend now records in-memory status history for ticket detail view.
 - Added/ran: `flutter analyze` (no issues) and `flutter test` (15 tests passed) after changes.
+
+## ML + backend integration (follow-up)
+- ML subagent (owned lib/ml/, ml_training/, assets/models/): datasets NOT downloaded (Cloudflare 403 challenge on data.mendeley.com); no fake data. Prepared scripts + README/licence notes added. `python3 -m py_compile ...` passed; `prepare_dataset.py` ran and exited with missing-data instructions. Training/TFLite export NOT run (no datasets, no tensorflow). TFLiteClassifier added (uncertain on low confidence/missing model/other); MockClassifier kept as labelled fallback. labels.txt/model_card.json added; model.tflite intentionally absent.
+- Backend subagent (owned supabase/, docs/SUPABASE_SETUP.md): migrations/RLS/RPCs/storage/realtime reviewed/fixed; SUPABASE_SETUP.md written. Explicitly: nothing tested on a real Supabase project.
+- Lead integration: Auth init (anonymous when keys exist), photo upload to Supabase Storage when configured, Realtime bus_checkins stream when configured, classifier wired (Mock on web, Tflite on mobile with uncertain handling); MockSupabase fallback kept when no keys.
+- Actually ran: `flutter analyze` (2 info lints in lib/ml), `flutter test` (15 passed), `flutter build apk --debug` (built `build/app/outputs/flutter-apk/app-debug.apk`).

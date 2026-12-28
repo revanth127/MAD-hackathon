@@ -1,0 +1,5 @@
+# Training/export deps (not required by the Flutter app).
+# Install inside a venv: pip install -r ml_training/requirements.txt
+tensorflow>=2.13
+pillow>=10.0
+numpy>=1.24

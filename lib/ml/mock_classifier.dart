@@ -1,5 +1,8 @@
-/// MockClassifier: labelled stand-in for the TFLite model (Needs me:
-/// assets/models/mobilenet.tflite). Not a real classifier.
+/// MockClassifier: labelled stand-in / fallback for the real TFLite model.
+///
+/// NOT a real classifier. Used when a real model asset is unavailable or for
+/// tests. The real on-device classifier is [TfliteClassifier] in
+/// `lib/ml/tflite_classifier.dart` (MobileNetV3Small, 4 classes).
 library;
 
 import 'package:wardwatch/core/classifier.dart';

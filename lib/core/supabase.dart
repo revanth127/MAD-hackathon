@@ -6,6 +6,7 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:supabase/supabase.dart';
 
@@ -55,14 +56,43 @@ abstract class SupabaseBackend {
 /// set, otherwise the labelled MockSupabase.
 class WardWatchSupabase {
   static SupabaseBackend? _instance;
+  static SupabaseClient? _client;
+
+  static bool get hasRealConfig {
+    const url = String.fromEnvironment('SUPABASE_URL');
+    const key = String.fromEnvironment('SUPABASE_ANON_KEY');
+    return url.isNotEmpty && key.isNotEmpty;
+  }
+
+  static SupabaseClient? get client => _client;
+  static String? get currentUserId => _client?.auth.currentUser?.id;
+
+  /// Initialize real Supabase (Auth/Storage/Realtime) when keys are present.
+  /// Safe to call when no keys (no-op). Keeps MockSupabase fallback.
+  static Future<void> init() async {
+    if (!hasRealConfig) return;
+    const url = String.fromEnvironment('SUPABASE_URL');
+    const key = String.fromEnvironment('SUPABASE_ANON_KEY');
+    _client = SupabaseClient(url, key);
+    _instance = RealSupabaseBackend(_client!);
+    try {
+      final session = _client!.auth.currentSession;
+      if (session == null) {
+        await _client!.auth.signInAnonymously();
+      }
+    } catch (_) {
+      // Leave configured; mock fallback not used when keys exist.
+    }
+  }
 
   static SupabaseBackend get instance {
     final existing = _instance;
     if (existing != null) return existing;
-    const String url = String.fromEnvironment('SUPABASE_URL');
-    const String key = String.fromEnvironment('SUPABASE_ANON_KEY');
-    if (url.isNotEmpty && key.isNotEmpty) {
-      _instance = RealSupabaseBackend(SupabaseClient(url, key));
+    if (hasRealConfig) {
+      const url = String.fromEnvironment('SUPABASE_URL');
+      const key = String.fromEnvironment('SUPABASE_ANON_KEY');
+      _client = SupabaseClient(url, key);
+      _instance = RealSupabaseBackend(_client!);
     } else {
       _instance = MockSupabase(seedSampleData: true);
     }
@@ -72,6 +102,22 @@ class WardWatchSupabase {
   /// Visible for tests.
   static void resetForTest(SupabaseBackend backend) {
     _instance = backend;
+  }
+
+  /// Upload a photo to Supabase Storage when real backend is configured.
+  /// Returns a public URL/storage path; on mock/no-keys returns the local path.
+  static Future<String> uploadPhoto({required String bucket, required String objectName, required Uint8List bytes, required String contentType}) async {
+    final c = _client;
+    if (c == null) return objectName;
+    await c.storage.from(bucket).uploadBinary(objectName, bytes, fileOptions: FileOptions(contentType: contentType, upsert: true));
+    return c.storage.from(bucket).getPublicUrl(objectName);
+  }
+
+  /// Realtime stream of bus_checkins (real Supabase) or null when mock.
+  static Stream<List<Map<String, dynamic>>>? busCheckinsStream() {
+    final c = _client;
+    if (c == null) return null;
+    return c.from('bus_checkins').stream(primaryKey: ['id']).order('created_at');
   }
 }
 

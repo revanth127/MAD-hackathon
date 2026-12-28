@@ -1,0 +1,4 @@
+pothole
+garbage
+stagnant_water
+other

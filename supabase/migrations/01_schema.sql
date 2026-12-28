@@ -1,5 +1,6 @@
 -- WardWatch backend schema.
 -- Idempotent: safe to re-run (drop-if-exists / create or replace / on conflict).
+-- Nothing here was tested on a real Supabase project.
 
 -- PostGIS extension (required on Supabase).
 create extension if not exists postgis;
@@ -31,9 +32,11 @@ create table if not exists public.streetlights (
 -- tickets
 -- Note: a PostGIS geography column `location` is kept in sync with lat/lon
 -- (the contract tables list lat/lon; the spatial RPCs need geometry).
+-- client_id is a client-generated UUID used for offline-sync idempotency.
 -- ---------------------------------------------------------------------------
 create table if not exists public.tickets (
   id uuid primary key default gen_random_uuid(),
+  client_id uuid,
   reporter_id uuid not null references auth.users(id),
   category text not null check (category in ('pothole','damaged_road','drainage_sewage','stagnant_water','garbage_mosquito','streetlight','bus_crowding')),
   severity integer not null check (severity between 1 and 5),
@@ -47,6 +50,10 @@ create table if not exists public.tickets (
   updated_at timestamptz not null default now(),
   location geography(point, 4326)
 );
+
+-- Idempotent column/index adds for existing databases.
+alter table public.tickets add column if not exists client_id uuid;
+create unique index if not exists tickets_client_id_uidx on public.tickets (client_id) where client_id is not null;
 
 -- Keep location in sync with lat/lon.
 create or replace function public.sync_ticket_location()
@@ -101,12 +108,15 @@ create table if not exists public.bus_checkins (
 create index if not exists bus_checkins_stop_idx on public.bus_checkins (stop_id);
 
 -- ---------------------------------------------------------------------------
--- is_authority(uid): role check on auth.users (raw_app_metadata) or profiles
+-- is_authority(uid): role check on auth.users (raw_app_metadata) or profiles.
+-- SECURITY DEFINER so RLS policies can call it without direct auth.users access.
 -- ---------------------------------------------------------------------------
 create or replace function public.is_authority(uid uuid)
 returns boolean
 language sql
 stable
+security definer
+set search_path = public, auth
 as $$
   select exists (
     select 1 from auth.users u
@@ -123,9 +133,21 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Row level security
 -- ---------------------------------------------------------------------------
+alter table public.profiles enable row level security;
 alter table public.tickets enable row level security;
 alter table public.proofs enable row level security;
 alter table public.bus_checkins enable row level security;
+
+-- profiles: users may read their own profile. (Authority checks use is_authority().)
+drop policy if exists profiles_select_own on public.profiles;
+create policy profiles_select_own on public.profiles
+  for select to authenticated
+  using (id = auth.uid() or public.is_authority(auth.uid()));
+
+drop policy if exists profiles_insert_own on public.profiles;
+create policy profiles_insert_own on public.profiles
+  for insert to authenticated
+  with check (id = auth.uid() and role = 'citizen');
 
 -- tickets: select for authenticated; insert for authenticated (reporter = auth.uid()); update for owner or authority; delete not allowed.
 drop policy if exists tickets_select on public.tickets;
@@ -155,7 +177,7 @@ create policy proofs_select on public.proofs
 drop policy if exists proofs_insert on public.proofs;
 create policy proofs_insert on public.proofs
   for insert to authenticated
-  with check (public.is_authority(auth.uid()));
+  with check (public.is_authority(auth.uid()) and authority_id = auth.uid());
 
 -- bus_checkins: select for authenticated (expired rows are hidden: now() > expires_at expires them),
 -- insert for authenticated (user_id = auth.uid()).

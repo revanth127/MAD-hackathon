@@ -59,7 +59,7 @@ class _CommuteModeScreenState extends State<CommuteModeScreen> {
       ),
     );
     if (confirm == true) {
-      await WardWatchSupabase.instance.submitReport(category: 'pothole', severity: 2, lat: 12.9716, lon: 77.5946, accuracy: 15, photoUrl: null, reporterId: 'mock-reporter', clientId: 'commute-web-${DateTime.now().microsecondsSinceEpoch}');
+      await WardWatchSupabase.instance.submitReport(category: 'pothole', severity: 2, lat: 12.9716, lon: 77.5946, accuracy: 15, photoUrl: null, reporterId: WardWatchSupabase.currentUserId ?? 'mock-reporter', clientId: 'commute-web-${DateTime.now().microsecondsSinceEpoch}');
       if (mounted) setState(() => _status = 'Suggested pothole reported (mock).');
     } else {
       if (mounted) setState(() => _status = 'Suggestion dismissed.');
@@ -112,7 +112,7 @@ class _CommuteModeScreenState extends State<CommuteModeScreen> {
           lon: pos.longitude,
           accuracy: pos.accuracy,
           photoUrl: null,
-          reporterId: 'mock-reporter',
+          reporterId: WardWatchSupabase.currentUserId ?? 'mock-reporter',
           clientId: 'commute-${DateTime.now().microsecondsSinceEpoch}',
         );
         if (mounted) setState(() => _status = 'Suggested pothole reported (severity 2, lowest priority).');

@@ -11,6 +11,7 @@ import 'package:wardwatch/core/classifier.dart';
 import 'package:wardwatch/core/config/categories.dart';
 import 'package:wardwatch/core/supabase.dart';
 import 'package:wardwatch/ml/mock_classifier.dart';
+import 'package:wardwatch/ml/tflite_classifier.dart';
 
 import 'offline_queue.dart';
 
@@ -22,7 +23,7 @@ class ReportScreen extends StatefulWidget {
 }
 
 class _ReportScreenState extends State<ReportScreen> {
-  final Classifier _classifier = const MockClassifier();
+  late final Classifier _classifier = kIsWeb ? const MockClassifier() : TfliteClassifier();
   final ImagePicker _picker = ImagePicker();
 
   String? _photoPath;
@@ -58,13 +59,26 @@ class _ReportScreenState extends State<ReportScreen> {
         setState(() => _status = 'Photo cancelled.');
         return;
       }
+      String photoRef = photo.path;
+      if (WardWatchSupabase.hasRealConfig) {
+        try {
+          final bytes = await photo.readAsBytes();
+          final name = 'report-${DateTime.now().microsecondsSinceEpoch}.jpg';
+          photoRef = await WardWatchSupabase.uploadPhoto(bucket: 'ticket-photos', objectName: name, bytes: bytes, contentType: 'image/jpeg');
+        } catch (_) {
+          photoRef = photo.path; // fallback to local path
+        }
+      }
       final cls = await _classifier.classify(photo.path);
       final cat = kCategories.any((c) => c.id == cls.category) ? cls.category : kCategories.first.id;
+      final uncertain = cls is TfliteClassification && cls.isUncertain;
       setState(() {
-        _photoPath = photo.path;
+        _photoPath = photoRef;
         _category = cat;
         _severity = cls.severity.clamp(1, 5);
-        _status = 'Photo captured. Category/severity suggested by MockClassifier (labelled mock).';
+        _status = uncertain
+            ? 'Photo captured. Classifier uncertain (low confidence) — please confirm category/severity.'
+            : 'Photo captured. Category/severity suggested (you can correct).';
       });
       await _getGps();
     } catch (e) {
@@ -125,7 +139,7 @@ class _ReportScreenState extends State<ReportScreen> {
         lon: _lon!,
         accuracy: _accuracy!,
         photoUrl: _photoPath,
-        reporterId: 'mock-reporter',
+        reporterId: WardWatchSupabase.currentUserId ?? 'mock-reporter',
         clientId: clientId,
       );
       setState(() => _status = 'Submitted. Ticket ${ticket.id} (${ticket.status.name}), upvotes ${ticket.upvotes}.');
@@ -137,7 +151,7 @@ class _ReportScreenState extends State<ReportScreen> {
         lon: _lon!,
         accuracy: _accuracy!,
         photoUrl: _photoPath,
-        reporterId: 'mock-reporter',
+        reporterId: WardWatchSupabase.currentUserId ?? 'mock-reporter',
       );
       setState(() => _status = 'Submit failed ($e). Queued offline (client-generated id). Use Sync to retry.');
     } finally {

@@ -33,16 +33,36 @@ class _BusCrowdScreenState extends State<BusCrowdScreen> {
   String _status = '';
   Timer? _timer;
 
+  StreamSubscription<List<Map<String, dynamic>>>? _rtSub;
+
   @override
   void initState() {
     super.initState();
     _load();
-    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load(silent: true));
+    final stream = WardWatchSupabase.busCheckinsStream();
+    if (stream != null) {
+      _rtSub = stream.listen((rows) {
+        final now = DateTime.now();
+        final active = rows.map((r) => BusCheckIn(
+          id: r['id'] as String,
+          stopId: r['stop_id'] as String,
+          userId: r['user_id'] as String,
+          level: switch (r['level'] as String) { 'moderate' => BusLevel.moderate, 'overcrowded' => BusLevel.overcrowded, _ => BusLevel.low },
+          createdAt: DateTime.parse(r['created_at'] as String),
+          expiresAt: DateTime.parse(r['expires_at'] as String),
+        )).where((r) => !r.isExpired(now)).toList()
+          ..sort((a,b)=>b.createdAt.compareTo(a.createdAt));
+        if (mounted) setState(() { _items = active; _loading = false; });
+      }, onError: (_) { /* fall back to polling */ });
+    } else {
+      _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load(silent: true));
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _rtSub?.cancel();
     super.dispose();
   }
 
