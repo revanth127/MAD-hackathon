@@ -134,3 +134,19 @@ These were **not** tested on a real Supabase project. Recommended manual smoke c
 - `ticket_priority` night detection uses the database timezone (`current_setting('TimeZone')`), which may be UTC on Supabase; treat this as best-effort unless you configure/localize time handling.
 - `profiles`/role management is manual (no admin UI in-app).
 - The migrations were written for idempotency where practical, but real-project behavior (permissions, existing publications, storage policies) can vary.
+
+## Report integrity follow-up
+
+After migrations 01–04, run `05_report_integrity.sql` before enabling real users.
+It revokes direct civic mutations for client roles, preserves server RPC
+signatures, records one receipt per reporter/client UUID for original and
+merged reports, and serializes ticket status transitions. The Flutter caller
+uses a UUID v4 and preserves it on offline retries.
+
+Run `supabase/tests/report_integrity.sql` in a disposable project as a
+privileged SQL user. It rolls back its fixtures. Run `flutter analyze` and
+`flutter test` on the Flutter development workstation.
+
+Existing original-ticket IDs are backfilled into receipts. IDs of historical
+merged submissions cannot be recovered. Authentication persistence, private
+photo references, and verified repair photos remain separate follow-ups.

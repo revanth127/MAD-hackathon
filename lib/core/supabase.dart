@@ -171,6 +171,7 @@ double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
 
 class MockSupabase implements SupabaseBackend {
   final List<Ticket> _tickets = <Ticket>[];
+  final Map<(String, String), Ticket> _reportReceipts = {};
   final List<BusCheckIn> _busCheckIns = <BusCheckIn>[];
   final Map<String, List<Map<String, dynamic>>> _history = <String, List<Map<String, dynamic>>>{};
 
@@ -219,22 +220,26 @@ class MockSupabase implements SupabaseBackend {
     String? clientId,
   }) async {
     final now = DateTime.now();
-    final id = clientId ?? 'mock-${_tickets.length + 1}';
-    final existing = _tickets.where((t) => t.id == id);
-    if (existing.isNotEmpty) return existing.first;
+    final reporter = reporterId ?? 'mock-user';
+    final receiptKey = clientId == null ? null : (reporter, clientId);
+    if (receiptKey != null && _reportReceipts.containsKey(receiptKey)) {
+      return _reportReceipts[receiptKey]!;
+    }
+    final id = 'mock-${_tickets.length + 1}';
     // Smart dedup (mock): same category, open, within 15m => merge/upvote.
     for (final t in _tickets) {
       if (t.status == TicketStatus.open && t.category == category) {
         final d = _distanceMeters(t.lat, t.lon, lat, lon);
         if (d <= 15) {
           t.upvotes++;
+          if (receiptKey != null) _reportReceipts[receiptKey] = t;
           return t;
         }
       }
     }
     final ticket = Ticket(
       id: id,
-      reporterId: reporterId ?? 'mock-user',
+      reporterId: reporter,
       category: category,
       severity: severity,
       photoUrl: photoUrl,
@@ -247,6 +252,7 @@ class MockSupabase implements SupabaseBackend {
       updatedAt: now,
     );
     _tickets.add(ticket);
+    if (receiptKey != null) _reportReceipts[receiptKey] = ticket;
     _record(ticket.id, 'open');
     return ticket;
   }

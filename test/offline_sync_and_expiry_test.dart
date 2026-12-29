@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:wardwatch/core/models/bus_check_in.dart';
 import 'package:wardwatch/core/supabase.dart';
+import 'package:wardwatch/core/report_id.dart';
 import 'package:wardwatch/features/report/offline_queue.dart';
 
 void main() {
@@ -48,6 +49,20 @@ void main() {
       final tickets = await backend.getTickets();
       expect(tickets.length, 1);
       expect(tickets.first.category, 'pothole');
+    });
+
+    test('queue retains the ID of a submission whose response was lost', () async {
+      final backend = MockSupabase();
+      WardWatchSupabase.resetForTest(backend);
+      final q = OfflineQueue.instance;
+      final id = newReportId();
+      await backend.submitReport(category: 'pothole', severity: 3, lat: 12, lon: 77, accuracy: 5, reporterId: 'mock-reporter', clientId: id);
+      expect(await q.enqueue(category: 'pothole', severity: 3, lat: 12, lon: 77, accuracy: 5, reporterId: 'mock-reporter', clientId: id), id);
+      expect((await q.pending()).single['id'], id);
+      expect(await q.sync(), 1);
+      final tickets = await backend.getTickets();
+      expect(tickets, hasLength(1));
+      expect(tickets.single.upvotes, 0);
     });
 
     test('sync retry does not duplicate (client id idempotent)', () async {

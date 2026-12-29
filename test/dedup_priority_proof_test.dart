@@ -15,6 +15,25 @@ void main() {
       expect(all.length, 1);
     });
 
+    test('retry of a merged submission never adds another upvote', () async {
+      final b = MockSupabase();
+      final original = await b.submitReport(category: 'pothole', severity: 3, lat: 12, lon: 77, accuracy: 5, reporterId: 'u1', clientId: 'a');
+      final merged = await b.submitReport(category: 'pothole', severity: 3, lat: 12, lon: 77, accuracy: 5, reporterId: 'u2', clientId: 'b');
+      final retry = await b.submitReport(category: 'pothole', severity: 3, lat: 12, lon: 77, accuracy: 5, reporterId: 'u2', clientId: 'b');
+      expect(merged.id, original.id);
+      expect(retry.id, original.id);
+      expect(retry.upvotes, 1);
+      expect(await b.getTickets(), hasLength(1));
+    });
+
+    test('submission IDs are scoped to each reporter', () async {
+      final b = MockSupabase();
+      final a = await b.submitReport(category: 'pothole', severity: 3, lat: 12, lon: 77, accuracy: 5, reporterId: 'u1', clientId: 'same');
+      final other = await b.submitReport(category: 'streetlight', severity: 3, lat: 12, lon: 77, accuracy: 5, reporterId: 'u2', clientId: 'same');
+      expect(a.id, isNot(other.id));
+      expect(await b.getTickets(), hasLength(2));
+    });
+
     test('different category does not merge', () async {
       final b = MockSupabase();
       await b.submitReport(category: 'pothole', severity: 3, lat: 12.0, lon: 77.0, accuracy: 5, reporterId: 'u1');
