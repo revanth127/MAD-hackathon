@@ -2,11 +2,10 @@
 /// Each queued item carries a client-generated id so retries do not duplicate.
 library;
 
-import 'dart:math';
-
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'package:wardwatch/core/supabase.dart';
+import 'package:wardwatch/core/report_id.dart';
 
 class OfflineQueue {
   OfflineQueue._();
@@ -27,15 +26,6 @@ class OfflineQueue {
     return Hive.box<Map<dynamic, dynamic>>(_boxName);
   }
 
-  String _newId() {
-    final rnd = Random();
-    final b = List<int>.generate(16, (_) => rnd.nextInt(256));
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    final h = b.map((e) => e.toRadixString(16).padLeft(2, '0')).join();
-    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
-  }
-
   Future<String> enqueue({
     required String category,
     required int severity,
@@ -44,9 +34,11 @@ class OfflineQueue {
     required double accuracy,
     String? photoUrl,
     String? reporterId,
+    String? clientId,
   }) async {
     final box = await _box();
-    final id = _newId();
+    final id = clientId ?? newReportId();
+    if (box.containsKey(id)) return id;
     await box.put(id, <dynamic, dynamic>{
       'id': id,
       'category': category,

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
 import 'package:wardwatch/core/supabase.dart';
+import 'package:wardwatch/core/report_id.dart';
 
 class CommuteModeScreen extends StatefulWidget {
   const CommuteModeScreen({super.key});
@@ -59,7 +60,7 @@ class _CommuteModeScreenState extends State<CommuteModeScreen> {
       ),
     );
     if (confirm == true) {
-      await WardWatchSupabase.instance.submitReport(category: 'pothole', severity: 2, lat: 12.9716, lon: 77.5946, accuracy: 15, photoUrl: null, reporterId: WardWatchSupabase.currentUserId ?? 'mock-reporter', clientId: 'commute-web-${DateTime.now().microsecondsSinceEpoch}');
+      await WardWatchSupabase.instance.submitReport(category: 'pothole', severity: 2, lat: 12.9716, lon: 77.5946, accuracy: 15, photoUrl: null, reporterId: WardWatchSupabase.currentUserId ?? 'mock-reporter', clientId: newReportId());
       if (mounted) setState(() => _status = 'Suggested pothole reported (mock).');
     } else {
       if (mounted) setState(() => _status = 'Suggestion dismissed.');
@@ -113,7 +114,7 @@ class _CommuteModeScreenState extends State<CommuteModeScreen> {
           accuracy: pos.accuracy,
           photoUrl: null,
           reporterId: WardWatchSupabase.currentUserId ?? 'mock-reporter',
-          clientId: 'commute-${DateTime.now().microsecondsSinceEpoch}',
+          clientId: newReportId(),
         );
         if (mounted) setState(() => _status = 'Suggested pothole reported (severity 2, lowest priority).');
       } else {

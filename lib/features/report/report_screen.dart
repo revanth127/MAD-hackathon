@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wardwatch/core/classifier.dart';
 import 'package:wardwatch/core/config/categories.dart';
 import 'package:wardwatch/core/supabase.dart';
+import 'package:wardwatch/core/report_id.dart';
 import 'package:wardwatch/ml/mock_classifier.dart';
 import 'package:wardwatch/ml/tflite_classifier.dart';
 
@@ -130,7 +131,7 @@ class _ReportScreenState extends State<ReportScreen> {
       _busy = true;
       _status = 'Submitting...';
     });
-    final clientId = 'rpt-${DateTime.now().microsecondsSinceEpoch}';
+    final clientId = newReportId();
     try {
       final ticket = await WardWatchSupabase.instance.submitReport(
         category: _category,
@@ -152,6 +153,7 @@ class _ReportScreenState extends State<ReportScreen> {
         accuracy: _accuracy!,
         photoUrl: _photoPath,
         reporterId: WardWatchSupabase.currentUserId ?? 'mock-reporter',
+        clientId: clientId,
       );
       setState(() => _status = 'Submit failed ($e). Queued offline (client-generated id). Use Sync to retry.');
     } finally {
